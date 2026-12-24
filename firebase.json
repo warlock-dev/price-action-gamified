@@ -1,17 +1,19 @@
 {
   "firestore": {
     "rules": "firestore.rules",
-    "indexes": "firestore.indexes.json"
+    "indexes": "firestore.indexes.json",
+    "database": "(default)",
+    "location": "asia-south1"
   },
   "auth": {
     "providers": {
       "emailPassword": true,
       "googleSignIn": {
-        "oAuthBrandDisplayName": "PA Replay",
+        "oAuthBrandDisplayName": "PA Gamified",
         "supportEmail": "warlocknok@gmail.com",
         "authorizedRedirectUris": [
-          "https://pa-replay-trading.firebaseapp.com/__/auth/handler",
-          "https://warlock-dev.github.io/price-action-replay/",
+          "https://price-action-gamified.firebaseapp.com/__/auth/handler",
+          "https://warlock-dev.github.io/price-action-gamified/",
           "http://localhost:5173"
         ]
       }
