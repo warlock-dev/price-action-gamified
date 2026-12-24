@@ -1,0 +1,367 @@
+{
+ "NIFTY 100": {
+  "1m": {
+   "seconds_snapped": 10584,
+   "duplicate_minutes_merged": 4
+  },
+  "15m": {
+   "after_hours_rows_removed": 10
+  },
+  "30m": {
+   "after_hours_rows_removed": 5
+  },
+  "1H": {
+   "after_hours_rows_removed": 2
+  },
+  "1D": {
+   "duplicate_days_removed": 877
+  }
+ },
+ "NIFTY 200": {
+  "1m": {
+   "seconds_snapped": 10585,
+   "duplicate_minutes_merged": 4,
+   "wrong_instrument_rows_removed": 375
+  },
+  "5m": {
+   "wrong_instrument_rows_removed": 75
+  },
+  "15m": {
+   "wrong_instrument_rows_removed": 25
+  },
+  "30m": {
+   "after_hours_rows_removed": 5,
+   "wrong_instrument_rows_removed": 13
+  },
+  "1H": {
+   "after_hours_rows_removed": 2,
+   "wrong_instrument_rows_removed": 7
+  },
+  "1D": {
+   "duplicate_days_removed": 877
+  }
+ },
+ "NIFTY 50": {
+  "1m": {
+   "seconds_snapped": 10693,
+   "duplicate_minutes_merged": 4
+  },
+  "15m": {
+   "after_hours_rows_removed": 10
+  },
+  "30m": {
+   "after_hours_rows_removed": 5
+  },
+  "1H": {
+   "after_hours_rows_removed": 2
+  },
+  "1D": {}
+ },
+ "NIFTY 500": {
+  "1m": {
+   "seconds_snapped": 109,
+   "wrong_instrument_rows_removed": 375
+  },
+  "5m": {
+   "wrong_instrument_rows_removed": 75
+  },
+  "15m": {
+   "wrong_instrument_rows_removed": 25
+  },
+  "30m": {
+   "after_hours_rows_removed": 5,
+   "wrong_instrument_rows_removed": 13
+  },
+  "1H": {
+   "after_hours_rows_removed": 2,
+   "wrong_instrument_rows_removed": 7
+  },
+  "1D": {}
+ },
+ "NIFTY ALPHA 50": {
+  "30m": {
+   "after_hours_rows_removed": 7
+  },
+  "1H": {
+   "after_hours_rows_removed": 3
+  },
+  "1D": {}
+ },
+ "NIFTY AUTO": {
+  "1m": {
+   "seconds_snapped": 10584,
+   "duplicate_minutes_merged": 4
+  },
+  "30m": {
+   "after_hours_rows_removed": 5
+  },
+  "1H": {
+   "after_hours_rows_removed": 2
+  },
+  "1D": {
+   "duplicate_days_removed": 856
+  }
+ },
+ "NIFTY BANK": {
+  "1m": {
+   "seconds_snapped": 10695,
+   "duplicate_minutes_merged": 4
+  },
+  "15m": {
+   "after_hours_rows_removed": 10
+  },
+  "30m": {
+   "after_hours_rows_removed": 5
+  },
+  "1H": {
+   "after_hours_rows_removed": 2
+  },
+  "1D": {
+   "duplicate_days_removed": 4
+  }
+ },
+ "NIFTY COMMODITIES": {
+  "1m": {
+   "seconds_snapped": 10586,
+   "duplicate_minutes_merged": 4,
+   "wrong_instrument_rows_removed": 224048
+  },
+  "5m": {
+   "wrong_instrument_rows_removed": 44810
+  },
+  "15m": {
+   "after_hours_rows_removed": 10,
+   "wrong_instrument_rows_removed": 14941
+  },
+  "30m": {
+   "after_hours_rows_removed": 5,
+   "wrong_instrument_rows_removed": 7773
+  },
+  "1H": {
+   "after_hours_rows_removed": 2,
+   "wrong_instrument_rows_removed": 4187
+  },
+  "1D": {
+   "wrong_instrument_rows_removed": 601,
+   "duplicate_days_removed": 99
+  }
+ },
+ "NIFTY CONSR DURBL": {
+  "15m": {
+   "after_hours_rows_removed": 10
+  },
+  "30m": {
+   "after_hours_rows_removed": 5
+  },
+  "1H": {
+   "after_hours_rows_removed": 2
+  },
+  "1D": {}
+ },
+ "NIFTY CONSUMPTION": {
+  "1m": {
+   "seconds_snapped": 10373,
+   "duplicate_minutes_merged": 4
+  },
+  "15m": {
+   "after_hours_rows_removed": 10
+  },
+  "30m": {
+   "after_hours_rows_removed": 5
+  },
+  "1H": {
+   "after_hours_rows_removed": 2
+  },
+  "1D": {}
+ },
+ "NIFTY CPSE": {
+  "1m": {
+   "seconds_snapped": 109,
+   "wrong_instrument_rows_removed": 375
+  },
+  "5m": {
+   "wrong_instrument_rows_removed": 75
+  },
+  "15m": {
+   "after_hours_rows_removed": 10,
+   "wrong_instrument_rows_removed": 25
+  },
+  "30m": {
+   "after_hours_rows_removed": 5,
+   "wrong_instrument_rows_removed": 13
+  },
+  "1H": {
+   "after_hours_rows_removed": 2,
+   "wrong_instrument_rows_removed": 7
+  },
+  "1D": {
+   "duplicate_days_removed": 99
+  }
+ },
+ "NIFTY ENERGY": {
+  "1m": {
+   "seconds_snapped": 10585,
+   "duplicate_minutes_merged": 4
+  },
+  "15m": {
+   "after_hours_rows_removed": 10
+  },
+  "30m": {
+   "after_hours_rows_removed": 5
+  },
+  "1H": {
+   "after_hours_rows_removed": 2
+  },
+  "1D": {
+   "duplicate_days_removed": 4,
+   "high_low_repaired": 1
+  }
+ },
+ "NIFTY FIN SERVICE": {
+  "1m": {
+   "seconds_snapped": 10584,
+   "duplicate_minutes_merged": 4
+  },
+  "15m": {
+   "after_hours_rows_removed": 10
+  },
+  "30m": {
+   "after_hours_rows_removed": 5
+  },
+  "1H": {
+   "after_hours_rows_removed": 2
+  },
+  "1D": {
+   "duplicate_days_removed": 4
+  }
+ },
+ "NIFTY FMCG": {
+  "1m": {
+   "seconds_snapped": 10584,
+   "duplicate_minutes_merged": 4
+  },
+  "15m": {
+   "after_hours_rows_removed": 10
+  },
+  "30m": {
+   "after_hours_rows_removed": 5
+  },
+  "1H": {
+   "after_hours_rows_removed": 2
+  },
+  "1D": {
+   "duplicate_days_removed": 4,
+   "high_low_repaired": 1
+  }
+ },
+ "NIFTY GS COMPSITE": {
+  "1m": {
+   "seconds_snapped": 109,
+   "wrong_instrument_rows_removed": 750,
+   "high_low_repaired": 1
+  },
+  "5m": {
+   "wrong_instrument_rows_removed": 150
+  },
+  "15m": {
+   "after_hours_rows_removed": 13,
+   "wrong_instrument_rows_removed": 50
+  },
+  "30m": {
+   "after_hours_rows_removed": 7,
+   "wrong_instrument_rows_removed": 26
+  },
+  "1H": {
+   "after_hours_rows_removed": 3,
+   "wrong_instrument_rows_removed": 14
+  },
+  "1D": {
+   "wrong_instrument_rows_removed": 6,
+   "high_low_repaired": 369
+  }
+ },
+ "NIFTY HEALTHCARE": {
+  "15m": {
+   "after_hours_rows_removed": 10
+  },
+  "30m": {
+   "after_hours_rows_removed": 5
+  },
+  "1H": {
+   "after_hours_rows_removed": 2
+  },
+  "1D": {}
+ },
+ "NIFTY IND DIGITAL": {
+  "15m": {
+   "after_hours_rows_removed": 10
+  },
+  "30m": {
+   "after_hours_rows_removed": 5
+  },
+  "1H": {
+   "after_hours_rows_removed": 2
+  },
+  "1D": {}
+ },
+ "NIFTY INDIA MFG": {
+  "15m": {
+   "after_hours_rows_removed": 14
+  },
+  "30m": {
+   "after_hours_rows_removed": 7
+  },
+  "1H": {
+   "after_hours_rows_removed": 3
+  },
+  "1D": {}
+ },
+ "NIFTY INFRA": {
+  "1m": {
+   "seconds_snapped": 10585,
+   "duplicate_minutes_merged": 4
+  },
+  "15m": {
+   "after_hours_rows_removed": 10
+  },
+  "30m": {
+   "after_hours_rows_removed": 5
+  },
+  "1H": {
+   "after_hours_rows_removed": 2
+  },
+  "1D": {
+   "duplicate_days_removed": 4
+  }
+ },
+ "NIFTY IT": {
+  "1m": {
+   "seconds_snapped": 10694,
+   "duplicate_minutes_merged": 4
+  },
+  "15m": {
+   "after_hours_rows_removed": 10
+  },
+  "30m": {
+   "after_hours_rows_removed": 5
+  },
+  "1H": {
+   "after_hours_rows_removed": 2
+  },
+  "1D": {
+   "duplicate_days_removed": 4
+  }
+ },
+ "NIFTY LARGEMID250": {
+  "15m": {
+   "after_hours_rows_removed": 10
+  },
+  "30m": {
+   "after_hours_rows_removed": 5
+  },
+  "1H": {
+   "after_hours_rows_removed": 2
+  },
+  "1D": {}
+ }
+}
