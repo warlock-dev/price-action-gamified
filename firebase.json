@@ -1,0 +1,20 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "PA Replay",
+        "supportEmail": "warlocknok@gmail.com",
+        "authorizedRedirectUris": [
+          "https://pa-replay-trading.firebaseapp.com/__/auth/handler",
+          "https://warlock-dev.github.io/price-action-replay/",
+          "http://localhost:5173"
+        ]
+      }
+    }
+  }
+}

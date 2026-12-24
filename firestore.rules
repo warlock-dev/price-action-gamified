@@ -1,0 +1,398 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — PA Replay Trading Simulator
+// ===============================================================
+//
+// Strict per-user tenant isolation. NO public read/write access.
+// All unspecified paths and document IDs are denied by default.
+//
+// Collection: users
+// Document ID: {userId} (Firebase Auth UID, length 1..128)
+//   - displayName:   string | null (optional, length <= 120)
+//   - email:         string | null (optional, length <= 254, valid email or empty)
+//   - schemaVersion: int (required, >= 1 && <= 1000, non-decreasing on update)
+//   - updatedAt:     timestamp (required)
+//
+// Collection: users/{userId}/settings
+// Document ID: account (only this ID is allowed)
+//   - startingBalance:    number (required, > 0 && <= 1e12)
+//   - balance:            number (required, finite in [-1e15, 1e15])
+//   - equity:             number (required, finite in [-1e15, 1e15])
+//   - unrealizedPnL:      number (required, finite in [-1e15, 1e15])
+//   - realizedPnL:        number (required, finite in [-1e15, 1e15])
+//   - defaultRiskPercent: number (required, > 0 && <= 100)
+//   - currency:           string (required, enum: 'INR' | 'USD')
+//   - commissionPerOrder: number (required, >= 0 && <= 100000)
+//   - slippagePoints:     number (required, >= 0 && <= 100000)
+//   - fillAssumption:     string (required, enum: 'conservative' | 'optimistic')
+//   - updatedAt:          timestamp (required)
+//
+// Collection: users/{userId}/charts
+// Document ID: {chartId} (length 1..100, e.g., demo_nifty50_1m_6m)
+//   - symbol:       string (required, length 1..60)
+//   - datasetId:    string (required, length 1..100)
+//   - timeframe:    string (required, enum: '1m'|'5m'|'15m'|'45m'|'1H'|'4H'|'1D')
+//   - drawings:     list of maps (required, size <= 500)
+//   - drawingCount: int (required, >= 0 && <= 500, must equal drawings.size())
+//   - updatedAt:    timestamp (required)
+//
+// Collection: users/{userId}/journal
+// Document ID: state
+//   - positions: list of maps (required, size <= 200)
+//   - orders:    list of maps (required, size <= 500)
+//   - updatedAt: timestamp (required)
+//
+// Document ID: equity
+//   - points:    list of maps (required, size <= 2000)
+//   - updatedAt: timestamp (required)
+//
+// Collection: users/{userId}/trades
+// Document ID: {tradeId} (length 1..100, must match payload id)
+//   - id:          string (required, immutable, length 1..100, == tradeId)
+//   - positionId:  string (required, immutable, length 1..100)
+//   - symbol:      string (required, length 1..60)
+//   - side:        string (required, enum: 'buy' | 'sell')
+//   - entryTime:   number (required, immutable, >= 0 && <= 4102444800000)
+//   - exitTime:    number (required, >= entryTime && <= 4102444800000)
+//   - entryPrice:  number (required, > 0 && <= 1e12)
+//   - exitPrice:   number (required, > 0 && <= 1e12)
+//   - quantity:    number (required, > 0 && <= 1e12)
+//   - grossPnL:    number (required, finite in [-1e15, 1e15])
+//   - commission:  number (required, >= 0 && <= 1e9)
+//   - netPnL:      number (required, finite in [-1e15, 1e15])
+//   - rMultiple:   number | null (required, null or finite in [-1e9, 1e9])
+//   - exitReason:  string (required, length 1..60)
+//   - note:        string | null (optional, length <= 500)
+//   - equityAfter: number (required, finite in [-1e15, 1e15])
+//   - updatedAt:   timestamp (required)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function isValidId(id, maxLen) {
+      return id is string && id.size() >= 1 && id.size() <= maxLen;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalNullableString(data, field, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isOptionalNullableEmail(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string &&
+          data[field].size() <= 254 &&
+          (data[field].size() == 0 || isValidEmail(data[field])));
+    }
+
+    // Rejects NaN and Infinity via range comparisons
+    function isFiniteNumber(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    function isPositiveBoundedNumber(val, maxVal) {
+      return val is number && val > 0 && val <= maxVal;
+    }
+
+    function isValidMapList(val, maxSize) {
+      return val is list &&
+        val.size() <= maxSize &&
+        (val.size() == 0 || val[0] is map);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidUserProfile(data) {
+      let requiredFields = ['schemaVersion', 'updatedAt'];
+      let allowedFields = ['displayName', 'email', 'schemaVersion', 'updatedAt'];
+      return hasRequiredFields(data, requiredFields) &&
+        hasOnlyAllowedFields(data, allowedFields) &&
+        isOptionalNullableString(data, 'displayName', 120) &&
+        isOptionalNullableEmail(data, 'email') &&
+        data.schemaVersion is int &&
+        data.schemaVersion >= 1 &&
+        data.schemaVersion <= 1000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAccountSettings(data) {
+      let fields = [
+        'startingBalance',
+        'balance',
+        'equity',
+        'unrealizedPnL',
+        'realizedPnL',
+        'defaultRiskPercent',
+        'currency',
+        'commissionPerOrder',
+        'slippagePoints',
+        'fillAssumption',
+        'updatedAt'
+      ];
+      return hasRequiredFields(data, fields) &&
+        hasOnlyAllowedFields(data, fields) &&
+        isPositiveBoundedNumber(data.startingBalance, 1000000000000) &&
+        isFiniteNumber(data.balance, -1000000000000000, 1000000000000000) &&
+        isFiniteNumber(data.equity, -1000000000000000, 1000000000000000) &&
+        isFiniteNumber(data.unrealizedPnL, -1000000000000000, 1000000000000000) &&
+        isFiniteNumber(data.realizedPnL, -1000000000000000, 1000000000000000) &&
+        isPositiveBoundedNumber(data.defaultRiskPercent, 100) &&
+        data.currency is string &&
+        data.currency in ['INR', 'USD'] &&
+        isFiniteNumber(data.commissionPerOrder, 0, 100000) &&
+        isFiniteNumber(data.slippagePoints, 0, 100000) &&
+        data.fillAssumption is string &&
+        data.fillAssumption in ['conservative', 'optimistic'] &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChart(data) {
+      let fields = [
+        'symbol',
+        'datasetId',
+        'timeframe',
+        'drawings',
+        'drawingCount',
+        'updatedAt'
+      ];
+      return hasRequiredFields(data, fields) &&
+        hasOnlyAllowedFields(data, fields) &&
+        isNonEmptyString(data.symbol, 60) &&
+        isNonEmptyString(data.datasetId, 100) &&
+        data.timeframe is string &&
+        data.timeframe in ['1m', '5m', '15m', '30m', '45m', '1H', '4H', '1D'] &&
+        isValidMapList(data.drawings, 500) &&
+        data.drawingCount is int &&
+        data.drawingCount >= 0 &&
+        data.drawingCount <= 500 &&
+        data.drawingCount == data.drawings.size() &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidJournalState(data) {
+      let fields = ['positions', 'orders', 'updatedAt'];
+      return hasRequiredFields(data, fields) &&
+        hasOnlyAllowedFields(data, fields) &&
+        isValidMapList(data.positions, 200) &&
+        isValidMapList(data.orders, 500) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidJournalEquity(data) {
+      let fields = ['points', 'updatedAt'];
+      return hasRequiredFields(data, fields) &&
+        hasOnlyAllowedFields(data, fields) &&
+        isValidMapList(data.points, 2000) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTrade(data, tradeId) {
+      let requiredFields = [
+        'id',
+        'positionId',
+        'symbol',
+        'side',
+        'entryTime',
+        'exitTime',
+        'entryPrice',
+        'exitPrice',
+        'quantity',
+        'grossPnL',
+        'commission',
+        'netPnL',
+        'rMultiple',
+        'exitReason',
+        'equityAfter',
+        'updatedAt'
+      ];
+      let allowedFields = [
+        'id',
+        'positionId',
+        'symbol',
+        'side',
+        'entryTime',
+        'exitTime',
+        'entryPrice',
+        'exitPrice',
+        'quantity',
+        'grossPnL',
+        'commission',
+        'netPnL',
+        'rMultiple',
+        'exitReason',
+        'note',
+        'equityAfter',
+        'updatedAt'
+      ];
+      return hasRequiredFields(data, requiredFields) &&
+        hasOnlyAllowedFields(data, allowedFields) &&
+        isNonEmptyString(data.id, 100) &&
+        data.id == tradeId &&
+        isNonEmptyString(data.positionId, 100) &&
+        isNonEmptyString(data.symbol, 60) &&
+        data.side is string &&
+        data.side in ['buy', 'sell'] &&
+        isFiniteNumber(data.entryTime, 0, 4102444800000) &&
+        isFiniteNumber(data.exitTime, 0, 4102444800000) &&
+        data.exitTime >= data.entryTime &&
+        isPositiveBoundedNumber(data.entryPrice, 1000000000000) &&
+        isPositiveBoundedNumber(data.exitPrice, 1000000000000) &&
+        isPositiveBoundedNumber(data.quantity, 1000000000000) &&
+        isFiniteNumber(data.grossPnL, -1000000000000000, 1000000000000000) &&
+        isFiniteNumber(data.commission, 0, 1000000000) &&
+        isFiniteNumber(data.netPnL, -1000000000000000, 1000000000000000) &&
+        (data.rMultiple == null || isFiniteNumber(data.rMultiple, -1000000000, 1000000000)) &&
+        isNonEmptyString(data.exitReason, 60) &&
+        isOptionalNullableString(data, 'note', 500) &&
+        isFiniteNumber(data.equityAfter, -1000000000000000, 1000000000000000) &&
+        data.updatedAt is timestamp;
+    }
+
+    // ===============================================================
+    // User-Scoped Collection Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      // Strictly prevent enumerating user profiles (PII protection)
+      allow get: if isOwner(userId) && isValidId(userId, 128);
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+        isValidId(userId, 128) &&
+        uidUnchanged() &&
+        isValidUserProfile(request.resource.data);
+      allow update: if isOwner(userId) &&
+        isValidId(userId, 128) &&
+        uidNotModified() &&
+        isValidUserProfile(request.resource.data) &&
+        request.resource.data.schemaVersion >= resource.data.schemaVersion;
+      allow delete: if isOwner(userId) && isValidId(userId, 128);
+
+      // Account settings (only document ID 'account' is permitted)
+      match /settings/account {
+        allow get, delete: if isOwner(userId) && isValidId(userId, 128);
+        allow list: if false;
+        allow create: if isOwner(userId) &&
+          isValidId(userId, 128) &&
+          isValidAccountSettings(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidId(userId, 128) &&
+          isValidAccountSettings(request.resource.data);
+      }
+
+      // Per-instrument chart drawings
+      // Note: allow list omits chartId checks so collection queries succeed statically
+      match /charts/{chartId} {
+        allow get: if isOwner(userId) && isValidId(userId, 128) && isValidId(chartId, 100);
+        allow list: if isOwner(userId) && isValidId(userId, 128);
+        allow create: if isOwner(userId) &&
+          isValidId(userId, 128) &&
+          isValidId(chartId, 100) &&
+          isValidChart(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidId(userId, 128) &&
+          isValidId(chartId, 100) &&
+          isValidChart(request.resource.data);
+        allow delete: if isOwner(userId) && isValidId(userId, 128) && isValidId(chartId, 100);
+      }
+
+      // Active ledger state (only 'state' and 'equity' documents are permitted)
+      match /journal/state {
+        allow get, delete: if isOwner(userId) && isValidId(userId, 128);
+        allow list: if false;
+        allow create: if isOwner(userId) &&
+          isValidId(userId, 128) &&
+          isValidJournalState(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidId(userId, 128) &&
+          isValidJournalState(request.resource.data);
+      }
+
+      match /journal/equity {
+        allow get, delete: if isOwner(userId) && isValidId(userId, 128);
+        allow list: if false;
+        allow create: if isOwner(userId) &&
+          isValidId(userId, 128) &&
+          isValidJournalEquity(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidId(userId, 128) &&
+          isValidJournalEquity(request.resource.data);
+      }
+
+      // Individual closed trade journal entries
+      // Note: allow list omits tradeId checks so collection queries succeed statically
+      match /trades/{tradeId} {
+        allow get: if isOwner(userId) && isValidId(userId, 128) && isValidId(tradeId, 100);
+        allow list: if isOwner(userId) && isValidId(userId, 128);
+        allow create: if isOwner(userId) &&
+          isValidId(userId, 128) &&
+          isValidId(tradeId, 100) &&
+          isValidTrade(request.resource.data, tradeId);
+        allow update: if isOwner(userId) &&
+          isValidId(userId, 128) &&
+          isValidId(tradeId, 100) &&
+          isValidTrade(request.resource.data, tradeId) &&
+          areImmutableFieldsUnchanged(['id', 'positionId', 'entryTime']);
+        allow delete: if isOwner(userId) && isValidId(userId, 128) && isValidId(tradeId, 100);
+      }
+    }
+
+    // ===============================================================
+    // Default Deny — All Unmatched Paths
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

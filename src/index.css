@@ -1,0 +1,68 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #131722;
+    color: #d1d4dc;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, sans-serif;
+    font-size: 12px;
+    overflow: hidden;
+  }
+
+  * {
+    box-sizing: border-box;
+    border-color: #2a2e39;
+  }
+}
+
+/* TradingView-style ultra-thin dark scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #131722;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2a2e39;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3e4456;
+}
+
+/* Hide number input spinners cleanly */
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
+}
+
+/* Tabular numbers for financial prices & PnL */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle crosshair cursor for drawing tools */
+.cursor-crosshair-tv {
+  cursor: crosshair;
+}
+
+/* Scissors cursor when replay cut mode is active */
+.cursor-cut {
+  cursor: col-resize;
+}
