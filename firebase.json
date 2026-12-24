@@ -6,12 +6,6 @@
     "location": "asia-south1"
   },
   "auth": {
-    "authorizedDomains": [
-      "localhost",
-      "price-action-gamified.firebaseapp.com",
-      "price-action-gamified.web.app",
-      "warlock-dev.github.io"
-    ],
     "providers": {
       "emailPassword": true,
       "googleSignIn": {
