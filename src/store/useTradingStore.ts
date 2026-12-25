@@ -43,6 +43,7 @@ import {
   releaseOtherInstruments,
 } from '../data/marketLibrary';
 import {
+  areLevelsValidForSide,
   closePositionInternal,
   markToMarket,
   openMarketPosition,
@@ -249,26 +250,119 @@ export interface TradingStore {
 }
 
 function swapDrawings<T>(from: string, current: T[], to: string): T[] {
+  if (from === to) return current;
   try {
     localStorage.setItem(`pa-drawings-${from}`, JSON.stringify(current));
-    return JSON.parse(localStorage.getItem(`pa-drawings-${to}`) ?? '[]');
   } catch {
-    return from === to ? current : [];
+    // Storage full/blocked: keep going rather than crashing
   }
+  try {
+    const raw = localStorage.getItem(`pa-drawings-${to}`);
+    return raw ? (JSON.parse(raw) as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Refund entry commissions when switching instruments discards open positions. */
+function refundDiscardedPositions(account: AccountState, positions: Position[]): AccountState {
+  if (positions.length === 0) {
+    return { ...account, equity: account.balance, unrealizedPnL: 0 };
+  }
+  const refund = positions.reduce((sum, p) => {
+    const ratio = p.initialQuantity > 0 ? p.quantity / p.initialQuantity : 1;
+    return sum + account.commissionPerOrder * ratio;
+  }, 0);
+  const balance = account.balance + refund;
+  const realizedPnL = account.realizedPnL + refund;
+  return { ...account, balance, realizedPnL, unrealizedPnL: 0, equity: balance };
+}
+
+/** Roll back replay ledger cleanly when scrubbing or jumping to an earlier timestamp. */
+function rollbackLedgerToTime(
+  cutoff: number,
+  account: AccountState,
+  positions: Position[],
+  orders: Order[],
+  closedTrades: ClosedTrade[],
+  equityCurve: EquityPoint[]
+) {
+  const keptTrades = closedTrades.filter((tr) => tr.exitTime <= cutoff);
+  const keptOrders = orders.filter((o) => o.createdAtTime <= cutoff);
+  const droppedPositions = positions.filter((p) => p.entryTime > cutoff);
+  const keptPositions = positions.filter((p) => p.entryTime <= cutoff);
+  const keptCurve = equityCurve.filter((pt) => pt.time <= cutoff);
+
+  const nothingDropped =
+    keptTrades.length === closedTrades.length &&
+    keptOrders.length === orders.length &&
+    droppedPositions.length === 0 &&
+    keptCurve.length === equityCurve.length;
+
+  if (nothingDropped) {
+    return { account, positions, orders, closedTrades, equityCurve };
+  }
+
+  // Recompute realized balance accurately from surviving trades & remaining open positions' entry fees
+  const realizedFromTrades = keptTrades.reduce((sum, tr) => sum + tr.netPnL, 0);
+  const openEntryFees = keptPositions.reduce((sum, p) => {
+    const ratio = p.initialQuantity > 0 ? p.quantity / p.initialQuantity : 1;
+    return sum + account.commissionPerOrder * ratio;
+  }, 0);
+  const realizedPnL = realizedFromTrades - openEntryFees;
+  const balance = account.startingBalance + realizedPnL;
+  const unrealizedPnL = keptPositions.reduce((sum, p) => sum + p.unrealizedPnL, 0);
+  const nextCurve =
+    keptCurve.length > 0
+      ? keptCurve
+      : [{ time: cutoff, balance, equity: balance + unrealizedPnL, drawdownPct: 0 }];
+
+  return {
+    account: { ...account, balance, realizedPnL, unrealizedPnL, equity: balance + unrealizedPnL },
+    positions: keptPositions,
+    orders: keptOrders,
+    closedTrades: keptTrades,
+    equityCurve: nextCurve,
+  };
 }
 
 // Batch writes so replay does not serialise the journal on every change.
 const pending = new Map<string, string>();
+let storageWarned = false;
 const flush = () => {
-  pending.forEach((v, k) => {
-    try { localStorage.setItem(k, v); } catch { console.error('Journal not saved: browser storage is full'); window.alert('Journal not saved: browser storage is full.'); }
-  });
-  pending.clear();
+  for (const [k, v] of Array.from(pending.entries())) {
+    try {
+      localStorage.setItem(k, v);
+      pending.delete(k);
+    } catch {
+      if (!storageWarned) {
+        storageWarned = true;
+        console.error('Journal not saved: browser storage is full or blocked.');
+      }
+    }
+  }
 };
 const lazyStorage = {
-  getItem: (k: string) => pending.get(k) ?? localStorage.getItem(k),
-  setItem: (k: string, v: string) => { if (!pending.size) setTimeout(flush, 500); pending.set(k, v); },
-  removeItem: (k: string) => { pending.delete(k); localStorage.removeItem(k); },
+  getItem: (k: string) => {
+    if (pending.has(k)) return pending.get(k) ?? null;
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  },
+  setItem: (k: string, v: string) => {
+    if (!pending.size) setTimeout(flush, 500);
+    pending.set(k, v);
+  },
+  removeItem: (k: string) => {
+    pending.delete(k);
+    try {
+      localStorage.removeItem(k);
+    } catch {
+      // Ignore
+    }
+  },
 };
 if (typeof window !== 'undefined') window.addEventListener('pagehide', flush);
 
@@ -433,19 +527,21 @@ export const useTradingStore = create<TradingStore>()(
             datasetMeta: meta,
             baseCandles: base,
             displayCandles: view(base, meta, nowTf, null),
-            drawings: swapDrawings(get().datasetMeta.id, get().drawings, meta.id),
+            drawings: swapDrawings(s.datasetMeta.id, s.drawings, meta.id),
             selectedDrawingId: null,
             canUndoDrawing: false,
             canRedoDrawing: false,
             replay: createInitialReplayState(base),
-            account: { ...s.account, currency: meta.currency, equity: s.account.balance, unrealizedPnL: 0 },
+            account: { ...refundDiscardedPositions(s.account, s.positions), currency: meta.currency },
             positions: [],
             orders: [],
             hydratingDataset: false,
             resetChartToken: s.resetChartToken + 1,
           }));
           releaseOtherInstruments(id);
-          get().setTimeframe(nowTf);
+          if (hasNativeFile(nowTf) && !cachedLibraryBars(id, nowTf)) {
+            get().setTimeframe(nowTf);
+          }
           get().pushToast(`Loaded ${meta.symbol} (${base.length.toLocaleString()} 1m bars)`, 'success');
         } catch {
           if (libraryRequest !== id) return;
@@ -469,12 +565,12 @@ export const useTradingStore = create<TradingStore>()(
           baseCandles: candles,
           displayCandles: display,
           timeframe: preferredTf,
-          drawings: swapDrawings(get().datasetMeta.id, get().drawings, meta.id),
+          drawings: swapDrawings(s.datasetMeta.id, s.drawings, meta.id),
           selectedDrawingId: null,
           canUndoDrawing: false,
           canRedoDrawing: false,
           replay: createInitialReplayState(candles),
-          account: { ...s.account, currency: meta.currency, equity: s.account.balance, unrealizedPnL: 0 },
+          account: { ...refundDiscardedPositions(s.account, s.positions), currency: meta.currency },
           positions: [],
           orders: [],
           resetChartToken: s.resetChartToken + 1,
@@ -498,12 +594,12 @@ export const useTradingStore = create<TradingStore>()(
           baseCandles: candles,
           displayCandles: display,
           timeframe: tf,
-          drawings: swapDrawings(get().datasetMeta.id, get().drawings, meta.id),
+          drawings: swapDrawings(s.datasetMeta.id, s.drawings, meta.id),
           selectedDrawingId: null,
           canUndoDrawing: false,
           canRedoDrawing: false,
           replay: createInitialReplayState(candles),
-          account: { ...s.account, currency: meta.currency, equity: s.account.balance, unrealizedPnL: 0 },
+          account: { ...refundDiscardedPositions(s.account, s.positions), currency: meta.currency },
           positions: [],
           orders: [],
           resetChartToken: s.resetChartToken + 1,
@@ -676,17 +772,38 @@ export const useTradingStore = create<TradingStore>()(
 
       startReplayAtIndex: (rawIdx, autoPlay = false) => {
         const state = get();
+        if (state.baseCandles.length === 0) return;
         const maxIdx = Math.max(0, state.baseCandles.length - 1);
         const idx = Math.max(0, Math.min(maxIdx, rawIdx));
         const cutoff = state.baseCandles[idx].time;
         const display = view(state.baseCandles, state.datasetMeta, state.timeframe, cutoff);
         replayUndoStack = [];
-        const marked = markToMarket(state.account, state.positions, state.baseCandles[idx].close);
+        const rolled =
+          state.replay.cursorTime !== null && cutoff < state.replay.cursorTime
+            ? rollbackLedgerToTime(
+                cutoff,
+                state.account,
+                state.positions,
+                state.orders,
+                state.closedTrades,
+                state.equityCurve
+              )
+            : {
+                account: state.account,
+                positions: state.positions,
+                orders: state.orders,
+                closedTrades: state.closedTrades,
+                equityCurve: state.equityCurve,
+              };
+        const marked = markToMarket(rolled.account, rolled.positions, state.baseCandles[idx].close);
         set((s) => ({
           activeTool: 'cursor',
           displayCandles: display,
           account: marked.account,
           positions: marked.positions,
+          orders: rolled.orders,
+          closedTrades: rolled.closedTrades,
+          equityCurve: rolled.equityCurve,
           goToDateOpen: false,
           jumpChartToken: s.jumpChartToken + 1,
           replay: {
@@ -822,7 +939,15 @@ export const useTradingStore = create<TradingStore>()(
 
           curIdx += 1;
           const nextBar = state.baseCandles[curIdx];
-          const res = processBarExecution(nextBar, account, positions, orders, closedTrades, equityCurve);
+          const res = processBarExecution(
+            nextBar,
+            account,
+            positions,
+            orders,
+            closedTrades,
+            equityCurve,
+            state.datasetMeta.tickSize
+          );
           account = res.account;
           positions = res.positions;
           orders = res.orders;
@@ -832,6 +957,29 @@ export const useTradingStore = create<TradingStore>()(
           for (const ev of res.events) {
             collectedEvents.push(ev.label);
             collectedTones.push(ev.type === 'tp' ? 'success' : ev.type === 'sl' ? 'danger' : 'info');
+          }
+        }
+
+        // Record new open-position drawdown peaks without spamming >2000 Firestore points
+        if (positions.length > 0 && equityCurve.length < 1950) {
+          const peak = equityCurve.reduce(
+            (m, p) => Math.max(m, p.balance, p.equity),
+            account.startingBalance
+          );
+          if (peak > 0) {
+            const dd = ((peak - account.equity) / peak) * 100;
+            const prevMaxDd = equityCurve.reduce((m, p) => Math.max(m, p.drawdownPct), 0);
+            if (dd > prevMaxDd + 0.15) {
+              equityCurve = [
+                ...equityCurve,
+                {
+                  time: state.baseCandles[curIdx].time,
+                  balance: account.balance,
+                  equity: account.equity,
+                  drawdownPct: dd,
+                },
+              ];
+            }
           }
         }
 
@@ -914,10 +1062,10 @@ export const useTradingStore = create<TradingStore>()(
         const state = get();
         const activeBar = state.baseCandles[state.replay.active ? state.replay.cursorIndex : state.baseCandles.length - 1];
         if (!activeBar) return;
-        const ref = limitPrice ?? activeBar.close;
-        const dir = side === 'buy' ? 1 : -1;
-        if ((takeProfit != null && (takeProfit - ref) * dir <= 0) || (stopLoss != null && (ref - stopLoss) * dir <= 0)) {
-          get().pushToast('Stop or target is on the wrong side of the entry');
+        const slip = side === 'buy' ? state.account.slippagePoints : -state.account.slippagePoints;
+        const ref = type === 'market' ? activeBar.close + slip : (limitPrice ?? activeBar.close);
+        if (!areLevelsValidForSide(side, ref, stopLoss, takeProfit)) {
+          get().pushToast('Stop or target is on the wrong side of the entry (including slippage)', 'warning');
           return;
         }
         const qty = Math.max(1, Math.round(quantity));
@@ -1175,7 +1323,14 @@ export const useTradingStore = create<TradingStore>()(
           timeframe: nextTf,
           displayCandles: nextDisplay,
         });
-        if (nextTf !== state.timeframe) get().setTimeframe(nextTf);
+        if (
+          nextTf !== state.timeframe &&
+          state.datasetMeta.source === 'library' &&
+          hasNativeFile(nextTf) &&
+          !cachedLibraryBars(state.datasetMeta.id, nextTf)
+        ) {
+          get().setTimeframe(nextTf);
+        }
       },
 
       pushToast: (message, tone = 'info') => {
@@ -1216,33 +1371,3 @@ export const useTradingStore = create<TradingStore>()(
     }
   )
 );
-
-// Rewinding before a trade was placed removes it and returns its entry fee.
-useTradingStore.subscribe((s, prev) => {
-  const t = s.replay.active ? s.replay.cursorTime : null;
-  if (t == null) return;
-  // Only when the replay position moves, so a cloud pull cannot trigger this.
-  if (t === prev.replay.cursorTime && prev.replay.active) return;
-  const gone = s.positions.filter((p) => p.entryTime > t);
-  const orders = s.orders.filter((o) => o.createdAtTime <= t);
-  if (!gone.length && orders.length === s.orders.length) return;
-  const positions = s.positions.filter((p) => p.entryTime <= t);
-  const balance = s.account.balance + gone.reduce((n, p) => n + (s.account.commissionPerOrder * p.quantity) / p.initialQuantity, 0);
-  const unrealizedPnL = positions.reduce((n, p) => n + p.unrealizedPnL, 0);
-  useTradingStore.setState({ positions, orders, account: { ...s.account, balance, unrealizedPnL, equity: balance + unrealizedPnL } });
-});
-
-// Keep the chart series small so 1m replay stays fast. baseCandles stays complete.
-useTradingStore.subscribe((s) => {
-  if (s.displayCandles.length > 22000) useTradingStore.setState({ displayCandles: s.displayCandles.slice(-20000) });
-});
-
-// Record drawdown while a trade is still open, not only when it closes.
-useTradingStore.subscribe((s) => {
-  if (!s.positions.length) return;
-  const peak = s.equityCurve.reduce((m, p) => Math.max(m, p.balance, p.equity), s.account.startingBalance);
-  const drawdownPct = ((peak - s.account.equity) / peak) * 100;
-  if (drawdownPct <= s.equityCurve.reduce((m, p) => Math.max(m, p.drawdownPct), 0) + 0.1) return;
-  const time = s.replay.cursorTime ?? s.positions[0].entryTime;
-  useTradingStore.setState({ equityCurve: [...s.equityCurve, { time, balance: s.account.balance, equity: s.account.equity, drawdownPct }] });
-});

@@ -116,6 +116,19 @@ export interface ExecutionResult {
   events: ExecutionEvent[];
 }
 
+/** Validate that optional SL/TP sit on the correct side of an execution price. */
+export function areLevelsValidForSide(
+  side: OrderSide,
+  entryPrice: number,
+  stopLoss: number | null,
+  takeProfit: number | null
+): boolean {
+  const dir = side === 'buy' ? 1 : -1;
+  if (stopLoss !== null && (entryPrice - stopLoss) * dir <= 0) return false;
+  if (takeProfit !== null && (takeProfit - entryPrice) * dir <= 0) return false;
+  return true;
+}
+
 /**
  * Close full or partial quantity of a position and update ledger.
  */
@@ -138,12 +151,13 @@ export function closePositionInternal(
   const qty = Math.min(position.quantity, Math.max(0, quantityToClose));
   const grossPnL = computeUnrealizedPnL(position.side, position.entryPrice, exitPrice, qty);
   const commission = account.commissionPerOrder;
-  const netPnL = grossPnL - commission;
-  
+  const exitNet = grossPnL - commission;
 
-  const nextBalance = account.balance + netPnL;
-  const nextRealized = account.realizedPnL + netPnL;
-  const entryFee = (commission * qty) / position.initialQuantity; // already taken from balance at entry
+  const nextBalance = account.balance + exitNet;
+  const nextRealized = account.realizedPnL + exitNet;
+  // Proportional entry fee already deducted from balance when the position opened
+  const entryFee = position.initialQuantity > 0 ? (commission * qty) / position.initialQuantity : 0;
+  const roundTripNet = exitNet - entryFee;
 
   const trade: ClosedTrade = {
     id: createId('trd'),
@@ -156,8 +170,8 @@ export function closePositionInternal(
     quantity: qty,
     grossPnL,
     commission: commission + entryFee,
-    netPnL: netPnL - entryFee,
-    rMultiple: computeRMultiple(position.side, position.entryPrice, position.initialStopLoss, netPnL - entryFee, qty),
+    netPnL: roundTripNet,
+    rMultiple: computeRMultiple(position.side, position.entryPrice, position.initialStopLoss, roundTripNet, qty),
     exitReason: reason,
     note: position.note,
     equityAfter: nextBalance,
@@ -169,7 +183,7 @@ export function closePositionInternal(
       ? {
           ...position,
           quantity: remaining,
-          realizedPnL: position.realizedPnL + netPnL,
+          realizedPnL: position.realizedPnL + exitNet,
           unrealizedPnL: computeUnrealizedPnL(position.side, position.entryPrice, exitPrice, remaining),
         }
       : null;
@@ -202,7 +216,8 @@ export function processBarExecution(
   inputPositions: Position[],
   inputOrders: Order[],
   inputClosedTrades: ClosedTrade[],
-  inputEquityCurve: EquityPoint[]
+  inputEquityCurve: EquityPoint[],
+  tickSize = 0.05
 ): ExecutionResult {
   let account = { ...inputAccount };
   let positions = inputPositions.map((p) => ({ ...p }));
@@ -299,10 +314,11 @@ export function processBarExecution(
     }
 
     if (pos.takeProfit !== null) {
-      if (isBuy && (isSameBarFill ? bar.close : bar.high) >= pos.takeProfit) {
+      // On same-bar entry, check full range symmetrically; conservative mode still awards SL on tie.
+      if (isBuy && bar.high >= pos.takeProfit) {
         tpHit = true;
         tpFill = isSameBarFill ? pos.takeProfit : Math.max(bar.open, pos.takeProfit);
-      } else if (!isBuy && (isSameBarFill ? bar.close : bar.low) <= pos.takeProfit) {
+      } else if (!isBuy && bar.low <= pos.takeProfit) {
         tpHit = true;
         tpFill = isSameBarFill ? pos.takeProfit : Math.min(bar.open, pos.takeProfit);
       }
@@ -311,8 +327,9 @@ export function processBarExecution(
     // Resolve SL/TP hit (with ambiguity rule when both hit in the same bar)
     if (slHit || tpHit) {
       const chooseSL = slHit && (!tpHit || account.fillAssumption === 'conservative');
+      const beTolerance = Math.max(tickSize * 1.5, pos.entryPrice * 1e-6);
       const isBE =
-        chooseSL && pos.stopLoss !== null && Math.abs(pos.stopLoss - pos.entryPrice) <= 0.05;
+        chooseSL && pos.stopLoss !== null && Math.abs(pos.stopLoss - pos.entryPrice) <= beTolerance;
       const reason: ExitReason = chooseSL ? (isBE ? 'Breakeven SL' : 'Stop Loss') : 'Take Profit';
       const fillPrice = chooseSL ? slFill : tpFill;
 

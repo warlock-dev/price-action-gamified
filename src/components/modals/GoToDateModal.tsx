@@ -4,11 +4,11 @@ import { useTradingStore } from '../../store/useTradingStore';
 import { TIMEFRAME_SECONDS } from '../../types/trading';
 import { formatTimestamp } from '../../utils/format';
 
-function toDateInputValue(unixSec: number): string {
+function toDateInputValue(unixSec: number, timezone: 'UTC' | 'LOCAL'): string {
   const d = new Date(unixSec * 1000);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
+  const y = timezone === 'UTC' ? d.getUTCFullYear() : d.getFullYear();
+  const m = String((timezone === 'UTC' ? d.getUTCMonth() : d.getMonth()) + 1).padStart(2, '0');
+  const day = String(timezone === 'UTC' ? d.getUTCDate() : d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
 
@@ -28,10 +28,10 @@ export const GoToDateModal: React.FC = () => {
     return {
       first,
       last,
-      minDate: toDateInputValue(first),
-      maxDate: toDateInputValue(last),
+      minDate: toDateInputValue(first, timezone),
+      maxDate: toDateInputValue(last, timezone),
     };
-  }, [baseCandles]);
+  }, [baseCandles, timezone]);
 
   const [dateStr, setDateStr] = useState('');
   const [timeStr, setTimeStr] = useState('09:15');
@@ -40,17 +40,20 @@ export const GoToDateModal: React.FC = () => {
     if (!open || !bounds) return;
     // Default to 1 month before latest bar so jumping immediately shows rich past price action
     const oneMonthAgo = Math.max(bounds.first, bounds.last - 30 * 86400);
-    setDateStr(toDateInputValue(oneMonthAgo));
+    setDateStr(toDateInputValue(oneMonthAgo, timezone));
     setTimeStr('09:15');
-  }, [open, bounds]);
+  }, [open, bounds, timezone]);
 
   if (!open || !bounds) return null;
 
   const parseSelectedUnix = (dStr: string, tStr: string): number => {
     const [y, m, d] = dStr.split('-').map(Number);
     const [hh = 9, mm = 15] = tStr.split(':').map(Number);
-    const localMs = new Date(y, (m || 1) - 1, d || 1, hh, mm, 0).getTime();
-    return Math.floor(localMs / 1000);
+    const ms =
+      timezone === 'UTC'
+        ? Date.UTC(y, (m || 1) - 1, d || 1, hh, mm, 0)
+        : new Date(y, (m || 1) - 1, d || 1, hh, mm, 0).getTime();
+    return Math.floor(ms / 1000);
   };
 
   const jumpOffsetDays = (daysBack: number, autoPlay = false) => {

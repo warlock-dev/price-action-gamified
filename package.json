@@ -9,7 +9,7 @@
     "build": "tsc -b && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "test": "tsc --outDir .test --module commonjs --target es2022 --skipLibCheck --rootDir src src/components/drill/drillLogic.ts src/engine/matchingEngine.ts && node -e \"require('fs').writeFileSync('.test/package.json','{}')\" && node --test tests/logic.test.cjs"
+    "test": "tsc --outDir .test --module commonjs --target es2022 --skipLibCheck --rootDir src src/components/drill/drillLogic.ts src/engine/matchingEngine.ts src/data/resampler.ts && node -e \"require('fs').writeFileSync('.test/package.json','{}')\" && node --test tests/logic.test.cjs"
   },
   "dependencies": {
     "firebase": "^13.5.1",

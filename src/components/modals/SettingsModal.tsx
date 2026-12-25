@@ -166,9 +166,13 @@ export const SettingsModal: React.FC = () => {
             </span>
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 if (!window.confirm('Delete all trade history, on this device and in the cloud?')) return;
-                clearCloudTrades().catch(() => window.alert('Cloud trades could not be cleared.'));
+                try {
+                  await clearCloudTrades();
+                } catch {
+                  useTradingStore.getState().pushToast('Cloud trades could not be cleared. Local ledger reset.', 'warning');
+                }
                 resetAccount({
                   startingBalance: Math.max(100, Number(startingBalance) || 100000),
                   currency,

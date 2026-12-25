@@ -63,6 +63,7 @@ export function previewCsvFile(file: File): Promise<ParsedCsvPreview> {
       header: true,
       skipEmptyLines: true,
       dynamicTyping: false,
+      preview: 50,
       complete: (results) => {
         const headers = results.meta.fields?.filter((f) => f && f.trim().length > 0) ?? [];
         if (headers.length < 4) {
@@ -99,7 +100,8 @@ function tzOffsetSeconds(mode: 'UTC' | 'IST' | 'LOCAL'): number {
 export function parseFlexibleTimestamp(
   rawDate: string,
   rawTime: string | undefined,
-  naiveTz: 'UTC' | 'IST' | 'LOCAL'
+  naiveTz: 'UTC' | 'IST' | 'LOCAL',
+  dateOrder: 'DMY' | 'MDY' = 'DMY'
 ): number | null {
   const cleanedDate = (rawDate ?? '').trim();
   if (!cleanedDate) return null;
@@ -133,7 +135,7 @@ export function parseFlexibleTimestamp(
     if (Number.isFinite(utcMs)) return Math.floor(utcMs / 1000) - tzOffsetSeconds(naiveTz);
   }
 
-  // 4. DD[-/.]MM[-/.]YYYY [T ]HH:mm(:ss)? (common NSE/broker CSV export)
+  // 4. DD[-/.]MM[-/.]YYYY or MM[-/.]DD[-/.]YYYY (file-wide dateOrder prevents mid-file scrambling)
   match = combined.match(
     /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[T\s]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/
   );
@@ -141,20 +143,41 @@ export function parseFlexibleTimestamp(
     const [, p1, p2, y, hh = '0', mm = '0', ss = '0'] = match;
     const a = Number(p1);
     const b = Number(p2);
-    // Default DD-MM-YYYY unless second number clearly > 12 (MM-DD-YYYY)
-    const day = b > 12 ? b : a;
-    const month = b > 12 ? a : b;
+    const day = dateOrder === 'MDY' ? b : a;
+    const month = dateOrder === 'MDY' ? a : b;
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
     const utcMs = Date.UTC(Number(y), month - 1, day, Number(hh), Number(mm), Number(ss));
     if (Number.isFinite(utcMs)) return Math.floor(utcMs / 1000) - tzOffsetSeconds(naiveTz);
   }
 
-  // 5. Fallback Date.parse
-  const fallback = Date.parse(combined);
-  if (Number.isFinite(fallback)) {
-    return Math.floor(fallback / 1000) - (hasExplicitTz ? 0 : tzOffsetSeconds(naiveTz));
+  // 5. Fallback Date.parse: avoid double-shifting by treating naive strings as UTC first
+  const fallbackUtc = Date.parse(`${combined} UTC`);
+  if (Number.isFinite(fallbackUtc)) {
+    return Math.floor(fallbackUtc / 1000) - tzOffsetSeconds(naiveTz);
+  }
+  const fallbackLocal = Date.parse(combined);
+  if (Number.isFinite(fallbackLocal)) {
+    return Math.floor(fallbackLocal / 1000);
   }
 
   return null;
+}
+
+/** Detect whether slash/dash dates across a file use DMY (NSE default) or MDY. */
+export function detectDateOrder(
+  rows: Record<string, string>[],
+  timeColumn: string
+): 'DMY' | 'MDY' {
+  for (const row of rows.slice(0, 500)) {
+    const raw = (row[timeColumn] ?? '').trim();
+    const m = raw.match(/^(\d{1,2})[-/.](\d{1,2})[-/.]\d{4}/);
+    if (!m) continue;
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    if (b > 12 && a <= 12) return 'MDY';
+    if (a > 12 && b <= 12) return 'DMY';
+  }
+  return 'DMY';
 }
 
 function parseNumber(val: string | undefined): number {
@@ -224,13 +247,15 @@ export function parseCsvWithMapping(file: File, mapping: CsvColumnMapping): Prom
       dynamicTyping: false,
       complete: (results) => {
         const byTime = new Map<number, Candle>();
+        const dateOrder = detectDateOrder(results.data, mapping.timeColumn);
         let skippedRows = 0;
 
         for (const row of results.data) {
           const t = parseFlexibleTimestamp(
             row[mapping.timeColumn],
             mapping.separateTimeColumn ? row[mapping.separateTimeColumn] : undefined,
-            mapping.naiveTimezone
+            mapping.naiveTimezone,
+            dateOrder
           );
           const open = parseNumber(row[mapping.openColumn]);
           const high = parseNumber(row[mapping.highColumn]);

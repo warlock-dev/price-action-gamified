@@ -338,14 +338,15 @@ export async function pullAllFromCloud(uid: string, datasetId: string): Promise<
     positions: stateSnap.exists() ? ((stateSnap.data().positions ?? []) as Position[]) : null,
     orders: stateSnap.exists() ? ((stateSnap.data().orders ?? []) as Order[]) : null,
     equityCurve: equitySnap.exists() ? ((equitySnap.data().points ?? []) as EquityPoint[]) : null,
-    closedTrades: trades.length > 0 ? trades : null,
+    // Always apply cloud trade list when an account snapshot exists, so a reset cloud clears local stale trades
+    closedTrades: trades.length > 0 || acctSnap.exists() ? trades : null,
     drawings: chartSnap.exists() ? ((chartSnap.data().drawings ?? []) as DrawingObject[]) : null,
     chartTimeframe: chartSnap.exists() ? ((chartSnap.data().timeframe as Timeframe) ?? null) : null,
     savedCharts,
   };
 }
 
-/** Remove the signed-in user's cloud trades, so a ledger reset stays reset. */
+/** Remove the signed-in user's cloud trades and reset journal state/equity docs. */
 export async function clearCloudTrades(): Promise<void> {
   const svc = getFirebaseServices();
   const uid = svc?.auth.currentUser?.uid;
@@ -356,4 +357,15 @@ export async function clearCloudTrades(): Promise<void> {
     snap.docs.slice(i, i + 350).forEach((d) => batch.delete(d.ref));
     await batch.commit();
   }
+  const resetBatch = writeBatch(svc.db);
+  resetBatch.set(doc(svc.db, 'users', uid, 'journal', 'state'), {
+    positions: [],
+    orders: [],
+    updatedAt: serverTimestamp(),
+  });
+  resetBatch.set(doc(svc.db, 'users', uid, 'journal', 'equity'), {
+    points: [],
+    updatedAt: serverTimestamp(),
+  });
+  await resetBatch.commit();
 }

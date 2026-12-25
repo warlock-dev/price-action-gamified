@@ -16,8 +16,9 @@ import { useTradingStore } from '../store/useTradingStore';
  * - Ctrl+Y / Ctrl+Shift+Z: Redo drawing
  * - Escape: Cancel tool / deselect
  */
-export function useKeyboardShortcuts(): void {
+export function useKeyboardShortcuts(enabled = true): void {
   useEffect(() => {
+    if (!enabled) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       const isEditing =
@@ -120,5 +121,5 @@ export function useKeyboardShortcuts(): void {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [enabled]);
 }

@@ -11,7 +11,13 @@ import {
 
 const AUTOSYNC_KEY = 'pa-replay-autosync-v1';
 
-const isLinked = (uid: string) => localStorage.getItem(`pa-linked-${uid}`) === '1';
+const isLinked = (uid: string) => {
+  try {
+    return localStorage.getItem(`pa-linked-${uid}`) === '1';
+  } catch {
+    return false;
+  }
+};
 
 export function useCloudSync(configVersion: number) {
   const [user, setUser] = useState<User | null>(null);
@@ -37,7 +43,8 @@ export function useCloudSync(configVersion: number) {
   const drawingsTimerRef = useRef<number | null>(null);
   const journalTimerRef = useRef<number | null>(null);
   const initialMountRef = useRef(true);
-  const prevTradesCountRef = useRef(closedTrades.length);
+  // Track exact synced trade IDs so resets and cloud pulls never skip new trades
+  const syncedTradeIdsRef = useRef<Set<string>>(new Set(closedTrades.map((t) => t.id)));
 
   // Subscribe to Firebase auth changes whenever config changes
   useEffect(() => {
@@ -79,7 +86,7 @@ export function useCloudSync(configVersion: number) {
   useEffect(() => {
     if (initialMountRef.current) {
       initialMountRef.current = false;
-      prevTradesCountRef.current = closedTrades.length;
+      syncedTradeIdsRef.current = new Set(closedTrades.map((t) => t.id));
       return;
     }
     if (!user || !autoSync || !isLinked(user.uid)) return;
@@ -89,11 +96,12 @@ export function useCloudSync(configVersion: number) {
       setSyncStatus('syncing');
       try {
         await pushJournalStateToCloud(user.uid, { account, positions, orders, equityCurve });
-        if (closedTrades.length > prevTradesCountRef.current) {
-          const newest = closedTrades.slice(0, closedTrades.length - prevTradesCountRef.current);
-          await pushTradesToCloud(user.uid, datasetMeta.symbol, newest);
+        const currentIds = new Set(closedTrades.map((t) => t.id));
+        const unsynced = closedTrades.filter((t) => !syncedTradeIdsRef.current.has(t.id));
+        if (unsynced.length > 0) {
+          await pushTradesToCloud(user.uid, datasetMeta.symbol, unsynced);
         }
-        prevTradesCountRef.current = closedTrades.length;
+        syncedTradeIdsRef.current = currentIds;
         setSyncStatus('synced');
         setLastSyncedAt(Date.now());
       } catch {
@@ -120,7 +128,15 @@ export function useCloudSync(configVersion: number) {
 
   const markSynced = (status: 'synced' | 'error') => {
     // Auto-sync starts only after one manual push or pull, so a new device cannot overwrite the cloud.
-    if (status === 'synced' && user) localStorage.setItem(`pa-linked-${user.uid}`, '1');
+    if (status === 'synced' && user) {
+      try {
+        localStorage.setItem(`pa-linked-${user.uid}`, '1');
+      } catch {
+        // Ignore
+      }
+      // Snapshot current trade IDs after a manual push/pull so we don't immediately re-upload them
+      syncedTradeIdsRef.current = new Set(useTradingStore.getState().closedTrades.map((t) => t.id));
+    }
     setSyncStatus(status);
     if (status === 'synced') setLastSyncedAt(Date.now());
   };

@@ -14,7 +14,6 @@ interface PositionLinesOverlayProps {
 interface LineDrag {
   kind: 'pos-sl' | 'pos-tp' | 'ord-trigger';
   id: string;
-  startY: number;
 }
 
 /**
@@ -62,43 +61,54 @@ export const PositionLinesOverlay: React.FC<PositionLinesOverlayProps> = ({
 
   // Also force tick on global pointer move over chart (catches manual price-axis drag!)
   useEffect(() => {
-    if (!chart) return;
-    const onMove = (e: PointerEvent) => {
-      if (dragging && series) {
-        const stage = document.getElementById('pa-chart-stage');
-        if (!stage) return;
-        const rect = stage.getBoundingClientRect();
-        const localY = Math.max(0, Math.min(chart?.paneSize().height || rect.height, e.clientY - rect.top));
-        const price = series.coordinateToPrice(localY);
-        if (price !== null && Number.isFinite(price)) {
-          const rounded = Number(price.toFixed(precision));
-          if (dragging.kind === 'pos-sl') {
-            const p = useTradingStore.getState().positions.find((x) => x.id === dragging.id);
-            if (p) updatePositionLevels(p.id, rounded, p.takeProfit);
-          } else if (dragging.kind === 'pos-tp') {
-            const p = useTradingStore.getState().positions.find((x) => x.id === dragging.id);
-            if (p) updatePositionLevels(p.id, p.stopLoss, rounded);
-          } else if (dragging.kind === 'ord-trigger') {
-            modifyOrder(dragging.id, { limitPrice: rounded });
-          }
+    if (!chart || !dragging || !series) return;
+    let rafId: number | null = null;
+    let lastClientY = 0;
+
+    const applyDrag = () => {
+      rafId = null;
+      const stage = document.getElementById('pa-chart-stage');
+      if (!stage) return;
+      const rect = stage.getBoundingClientRect();
+      const localY = Math.max(0, Math.min(chart.paneSize().height || rect.height, lastClientY - rect.top));
+      const price = series.coordinateToPrice(localY);
+      if (price === null || !Number.isFinite(price)) return;
+      const rounded = Number(price.toFixed(precision));
+      const state = useTradingStore.getState();
+
+      if (dragging.kind === 'pos-sl' || dragging.kind === 'pos-tp') {
+        const p = state.positions.find((x) => x.id === dragging.id);
+        if (!p) return;
+        const bar = state.baseCandles[state.replay.active ? state.replay.cursorIndex : state.baseCandles.length - 1];
+        const ref = bar?.close ?? p.entryPrice;
+        const dir = p.side === 'buy' ? 1 : -1;
+        if (dragging.kind === 'pos-sl') {
+          if ((ref - rounded) * dir <= 0) return; // Prevent dragging SL past market price into instant stop-out
+          updatePositionLevels(p.id, rounded, p.takeProfit);
+        } else {
+          if ((rounded - ref) * dir <= 0) return; // Prevent dragging TP past market price
+          updatePositionLevels(p.id, p.stopLoss, rounded);
         }
-        return;
+      } else if (dragging.kind === 'ord-trigger') {
+        modifyOrder(dragging.id, { limitPrice: rounded });
       }
-      if (e.buttons === 1) {
-        forceTick((t) => t + 1);
-      }
+    };
+
+    const onMove = (e: PointerEvent) => {
+      lastClientY = e.clientY;
+      if (rafId === null) rafId = requestAnimationFrame(applyDrag);
     };
     const onUp = () => setDragging(null);
 
-    if (dragging) {
-      window.addEventListener('pointermove', onMove as EventListener);
-      window.addEventListener('pointerup', onUp);
-      return () => {
-        window.removeEventListener('pointermove', onMove as EventListener);
-        window.removeEventListener('pointerup', onUp);
-      };
-    }
-    return undefined;
+    window.addEventListener('pointermove', onMove as EventListener);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      window.removeEventListener('pointermove', onMove as EventListener);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
   }, [chart, series, dragging, precision, updatePositionLevels, modifyOrder]);
 
   if (!chart || !series || (positions.length === 0 && orders.every((o) => o.status !== 'pending'))) {
@@ -121,9 +131,6 @@ export const PositionLinesOverlay: React.FC<PositionLinesOverlayProps> = ({
     <div
       data-ui-overlay="true"
       className="absolute inset-0 pointer-events-none z-20 overflow-hidden"
-      onPointerMove={() => {
-        if (!dragging) return;
-      }}
     >
       {/* Active Positions */}
       {positions.map((pos) => {
@@ -196,7 +203,7 @@ export const PositionLinesOverlay: React.FC<PositionLinesOverlayProps> = ({
                   style={{ top: slY, width: lineRight, height: 14, transform: 'translateY(-50%)' }}
                   onPointerDown={(e) => {
                     e.stopPropagation();
-                    setDragging({ kind: 'pos-sl', id: pos.id, startY: e.clientY });
+                    setDragging({ kind: 'pos-sl', id: pos.id });
                   }}
                 >
                   <div className="w-full border-t border-dashed border-[#ef5350]/90 group-hover:border-[#f7525f]" />
@@ -221,7 +228,7 @@ export const PositionLinesOverlay: React.FC<PositionLinesOverlayProps> = ({
                   style={{ top: tpY, width: lineRight, height: 14, transform: 'translateY(-50%)' }}
                   onPointerDown={(e) => {
                     e.stopPropagation();
-                    setDragging({ kind: 'pos-tp', id: pos.id, startY: e.clientY });
+                    setDragging({ kind: 'pos-tp', id: pos.id });
                   }}
                 >
                   <div className="w-full border-t border-dashed border-[#26a69a]/90 group-hover:border-[#2bbd9e]" />
@@ -251,7 +258,7 @@ export const PositionLinesOverlay: React.FC<PositionLinesOverlayProps> = ({
             style={{ top: y, width: lineRight, height: 14, transform: 'translateY(-50%)' }}
             onPointerDown={(e) => {
               e.stopPropagation();
-              setDragging({ kind: 'ord-trigger', id: ord.id, startY: e.clientY });
+              setDragging({ kind: 'ord-trigger', id: ord.id });
             }}
           >
             <div

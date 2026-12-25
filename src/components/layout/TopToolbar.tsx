@@ -24,12 +24,14 @@ interface TopToolbarProps {
   cloudUser: User | null;
   syncStatus: 'idle' | 'syncing' | 'synced' | 'error';
   onOpenCloud: () => void;
+  onOpenArena?: () => void;
 }
 
 export const TopToolbar: React.FC<TopToolbarProps> = ({
   cloudUser,
   syncStatus,
   onOpenCloud,
+  onOpenArena,
 }) => {
   const datasetMeta = useTradingStore((s) => s.datasetMeta);
   const switchDemoInstrument = useTradingStore((s) => s.switchDemoInstrument);
@@ -85,15 +87,19 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
       {/* Row 1 (full width on mobile, left group on desktop) */}
       <div className="h-11 md:h-auto px-2 md:px-0 flex items-center justify-between md:justify-start gap-1.5 md:gap-2 min-w-0">
         <div className="flex items-center gap-1.5 md:gap-2 min-w-0">
-          {/* Compact Brand */}
-          <div className="flex items-center gap-1.5 pr-1.5 md:pr-2 border-r border-[#2a2e39] shrink-0">
+          {/* Compact Brand / Back to Drill Arena */}
+          <button
+            onClick={onOpenArena}
+            title="Back to Drill Arena"
+            className="flex items-center gap-1.5 pr-1.5 md:pr-2 border-r border-[#2a2e39] shrink-0 hover:opacity-85 transition-opacity"
+          >
             <div className="w-6 h-6 rounded bg-gradient-to-br from-[#2962ff] to-[#26a69a] flex items-center justify-center shadow-sm">
               <span className="text-[10px] font-bold text-white tracking-tighter">PA</span>
             </div>
             <span className="font-semibold text-[#e2e8f0] text-[12px] hidden lg:inline tracking-tight">
-              PA Replay
+              Arena
             </span>
-          </div>
+          </button>
 
           {/* Instrument Switcher Dropdown */}
           <div ref={menuRef} className="relative flex items-center gap-1 shrink-0">
